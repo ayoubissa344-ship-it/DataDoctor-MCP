@@ -15,6 +15,7 @@ Inspect files, validate supported formats, profile datasets, compare versions, i
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D20-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Python](https://img.shields.io/badge/Python-%3E%3D3.10-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![MCP](https://img.shields.io/badge/Protocol-MCP-6f42c1)](https://modelcontextprotocol.io/)
+[![M8ven Score](https://m8ven.ai/badge/mcp/ayoubissa344-ship-it/datadoctor-mcp)](https://m8ven.ai/mcp/ayoubissa344-ship-it/datadoctor-mcp?s=readme)
 
 **Created and maintained by [Ayoub Issa](https://github.com/ayoubissa344-ship-it).**
 
