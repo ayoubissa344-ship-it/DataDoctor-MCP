@@ -42,7 +42,7 @@
   },
   "homepage": "https://github.com/ayoubissa344-ship-it/datadoctor-mcp#readme",
   "dependencies": {
-    "@modelcontextprotocol/server": "2.4.0",
+    "@modelcontextprotocol/server": "2.5.0",
     "zod": "^4.2.0"
   },
   "devDependencies": {
