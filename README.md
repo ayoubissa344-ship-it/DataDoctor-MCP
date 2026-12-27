@@ -69,7 +69,7 @@ DataDoctor supplies those operations as deterministic local tools. Claude can co
 
 ## MCP tools
 
-DataDoctor exposes ten tools through the Model Context Protocol. Together, they cover the main workflow from initial inspection through validation, analysis, reporting, and controlled normalization.
+DataDoctor exposes ten tools through the Model Context Protocol. Together, they cover the main workflow from initial inspection through validation, analysis, reporting, and controlled normalization. Tool results include MCP `structuredContent` with an advertised output schema and keep the existing JSON text block for clients that do not yet consume structured results.
 
 | Tool | Purpose | Writes files? |
 |---|---|---:|
