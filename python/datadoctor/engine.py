@@ -433,6 +433,56 @@ def _merge_inferred_types(type_counts: dict[str, int]) -> str:
     return "mixed"
 
 
+def validate_csv_schema(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
+    path = _resolve_user_path(args["path"], roots)
+    if _format_for(path) != "csv":
+        raise DoctorError("validate_csv_schema supports CSV files only.")
+    required_raw = args.get("required_columns")
+    if not isinstance(required_raw, list) or not required_raw or len(required_raw) > MAX_PROFILE_COLUMNS:
+        raise DoctorError(f"required_columns must contain between 1 and {MAX_PROFILE_COLUMNS} names.")
+    if any(not isinstance(name, str) or not name.strip() for name in required_raw):
+        raise DoctorError("Every required column name must be a non-empty string.")
+    required = [name.strip() for name in required_raw]
+    if len(set(required)) != len(required):
+        raise DoctorError("required_columns must not contain duplicate names.")
+    allow_extra = args.get("allow_extra_columns", True)
+    if not isinstance(allow_extra, bool):
+        raise DoctorError("allow_extra_columns must be a boolean.")
+
+    raw, _ = _read_stable_bytes(path, DEFAULT_MAX_FILE_BYTES)
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise DoctorError(f"CSV is not UTF-8: {exc}") from exc
+    validation = _check_csv(text)
+    if validation.get("valid") is not True:
+        return {
+            "path": str(path), "sha256": digest, "schema_status": "blocked_invalid_csv",
+            "valid": False, "validation": validation,
+            "note": "Column schema comparison was not run because CSV structure is invalid.",
+        }
+
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    header = next(reader, [])
+    columns = [name.strip() for name in header]
+    duplicate_columns = sorted({name for name in columns if name and columns.count(name) > 1})
+    required_set = set(required)
+    observed_set = set(columns)
+    missing = [name for name in required if name not in observed_set]
+    unexpected = sorted({name for name in columns if name not in required_set})
+    valid = not missing and not duplicate_columns and (allow_extra or not unexpected)
+    return {
+        "path": str(path), "sha256": digest,
+        "schema_status": "valid" if valid else "schema_mismatch",
+        "valid": valid, "required_columns": required, "observed_columns": columns,
+        "missing_columns": missing, "unexpected_columns": unexpected,
+        "duplicate_columns": duplicate_columns, "allow_extra_columns": allow_extra,
+        "data_rows": max(validation["rows"] - 1, 0),
+        "note": "This checks CSV structure and header names only; it does not validate cell types or business rules.",
+    }
+
+
 def profile_dataset(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
     """Profile a CSV without returning raw cell values to the model."""
     path = _resolve_user_path(args["path"], roots)
@@ -773,6 +823,7 @@ OPERATIONS = {
     "detect_corruption": lambda args, roots: _validate(_resolve_user_path(args["path"], roots)),
     "find_duplicates": find_duplicates,
     "profile_dataset": profile_dataset,
+    "validate_csv_schema": validate_csv_schema,
     "compare_versions": compare_versions,
     "diagnose_errors": diagnose_errors,
     "repair_data": repair_data,

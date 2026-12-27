@@ -236,6 +236,12 @@ function createServer(): McpServer {
       max_rows: z.number().int().min(1).max(1_000_000).optional().describe('Maximum data rows to profile; default 100,000.'),
       has_header: z.boolean().optional().describe('Whether the first row contains column names; default true.') }));
 
+  registerTool(server, 'validate_csv_schema',
+    'Compare a CSV header with required column names. Reports missing, unexpected, and duplicate headers after strict CSV structural validation. It does not validate cell types or business rules.',
+    z.object({ path: pathSchema,
+      required_columns: z.array(z.string().trim().min(1).max(256)).min(1).max(500).describe('Required CSV header names.'),
+      allow_extra_columns: z.boolean().optional().describe('Whether unlisted CSV header names are allowed; default true.') }));
+
   registerTool(server, 'compare_versions',
     'Compare two files inside allowed roots using SHA-256 and sizes; includes a bounded unified text diff when both files are UTF-8 and no larger than 1 MiB.',
     z.object({ left_path: pathSchema, right_path: pathSchema }));
