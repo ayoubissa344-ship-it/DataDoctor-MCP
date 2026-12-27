@@ -5,7 +5,11 @@ All notable project changes are documented here. The format follows Keep a Chang
 ## [Unreleased]
 
 ### Added
-- MCP tools now advertise an output schema and return machine-readable `structuredContent`, while retaining the JSON text result for existing clients.
+- MCP tools advertise an output schema and return machine-readable `structuredContent`, while retaining the JSON text result for existing clients.
+- Forwarded MCP request cancellation to the Python worker so cancelled operations release their process.
+
+### Fixed
+- Included per-file inspection errors in `scan_data.summary.files_seen`.
 
 ## [0.2.0] - 2026-11-12
 

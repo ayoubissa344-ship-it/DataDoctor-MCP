@@ -1,8 +1,8 @@
 # DataDoctor MCP Architecture
 
-**Version:** 0.2.0  
+**Version:** 0.3.0  
 **Primary author:** Ayoub Issa  
-**Last updated:** 2026-11-12
+**Last updated:** 2026-12-27
 
 ## 1. Design goals
 
