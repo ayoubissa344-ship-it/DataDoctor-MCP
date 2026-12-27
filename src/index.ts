@@ -86,8 +86,12 @@ const config: RuntimeConfig = {
   enginePath: resolve(projectDir, 'python', 'datadoctor', 'engine.py')
 };
 
-function callEngine(operation: string, args: Record<string, unknown>): Promise<EngineResponse> {
+function callEngine(operation: string, args: Record<string, unknown>, signal: AbortSignal): Promise<EngineResponse> {
   return new Promise((resolvePromise, rejectPromise) => {
+    if (signal.aborted) {
+      rejectPromise(new Error('MCP tool call was cancelled.'));
+      return;
+    }
     const child = spawn(config.python, [config.enginePath], {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
@@ -102,15 +106,22 @@ function callEngine(operation: string, args: Record<string, unknown>): Promise<E
     let stdoutBytes = 0;
     let stderr = '';
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: () => void = () => {};
+    const cleanup = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    };
     const finishReject = (error: Error): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      rejectPromise(error);
+      cleanup();
       child.kill();
+      rejectPromise(error);
     };
-
-    const timer = setTimeout(() => finishReject(new Error(`Python engine timed out after ${config.timeoutMs} ms.`)), config.timeoutMs);
+    onAbort = () => finishReject(new Error('MCP tool call was cancelled.'));
+    timer = setTimeout(() => finishReject(new Error(`Python engine timed out after ${config.timeoutMs} ms.`)), config.timeoutMs);
+    signal.addEventListener('abort', onAbort, { once: true });
 
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
@@ -131,7 +142,7 @@ function callEngine(operation: string, args: Record<string, unknown>): Promise<E
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       try {
         const parsed = JSON.parse(stdout.trim()) as EngineResponse;
         if (!parsed.ok && !parsed.error) parsed.error = 'Python engine returned an unspecified error.';
@@ -170,9 +181,9 @@ function registerTool(
       idempotentHint: !mutates,
       openWorldHint: false
     }
-  }, async (args) => {
+  }, async (args, ctx) => {
     try {
-      const response = await callEngine(operation, args as Record<string, unknown>);
+      const response = await callEngine(operation, args as Record<string, unknown>, ctx.mcpReq.signal);
       if (!response.ok) {
         return { content: [{ type: 'text', text: `DataDoctor: ${response.error ?? 'Operation failed.'}` }], isError: true };
       }
