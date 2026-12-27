@@ -10,6 +10,7 @@ All notable project changes are documented here. The format follows Keep a Chang
 
 ### Fixed
 - Included per-file inspection errors in `scan_data.summary.files_seen`.
+- Added `validate_csv_schema` for bounded, header-only CSV schema checks.
 
 ## [0.2.0] - 2026-11-12
 
