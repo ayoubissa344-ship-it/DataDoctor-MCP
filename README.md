@@ -363,7 +363,8 @@ datadoctor-mcp/
 - [x] Structured diagnosis and machine-readable audit reports.
 - [x] Explicit, hash-preconditioned JSON/CSV normalization with backup and post-check.
 - [x] Claude-oriented MCP prompts.
-- [ ] Optional user-supplied JSON Schema and CSV schema validation.
+- [x] CSV header validation against an explicit required-column schema.
+- [ ] Optional user-supplied JSON Schema validation.
 - [ ] More format validators behind explicit resource budgets.
 - [ ] JSONL and Parquet dataset profiling.
 - [ ] Optional signed manifests and reproducible release artifacts.
