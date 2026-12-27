@@ -174,7 +174,8 @@ def _read_stable_bytes(path: Path, max_bytes: int) -> tuple[bytes, os.stat_resul
 def _format_for(path: Path) -> str:
     ext = path.suffix.lower()
     return {
-        ".json": "json", ".csv": "csv", ".xml": "xml", ".zip": "zip",
+        ".json": "json", ".jsonl": "jsonl", ".ndjson": "jsonl",
+        ".csv": "csv", ".xml": "xml", ".zip": "zip",
         ".sqlite": "sqlite", ".sqlite3": "sqlite", ".db": "sqlite",
     }.get(ext, "text" if ext in TEXT_EXTENSIONS else "unknown")
 
@@ -185,6 +186,30 @@ def _reject_json_constant(token: str) -> None:
 
 def _loads_json_strict(data: str) -> Any:
     return json.loads(data, parse_constant=_reject_json_constant)
+
+
+def _check_jsonl(data: str) -> dict[str, Any]:
+    records = 0
+    blank_lines = 0
+    invalid_line_count = 0
+    invalid_line_numbers: list[int] = []
+    for line_number, line in enumerate(io.StringIO(data), start=1):
+        if not line.strip():
+            blank_lines += 1
+            continue
+        records += 1
+        try:
+            _loads_json_strict(line)
+        except (json.JSONDecodeError, ValueError):
+            invalid_line_count += 1
+            if len(invalid_line_numbers) < 100:
+                invalid_line_numbers.append(line_number)
+    return {
+        "format": "jsonl", "checked": True, "valid": invalid_line_count == 0,
+        "records": records, "blank_lines": blank_lines,
+        "invalid_line_count": invalid_line_count, "invalid_line_numbers": invalid_line_numbers,
+        "error": "One or more non-empty lines are not strict JSON values." if invalid_line_count else None,
+    }
 
 
 def _check_csv(data: str) -> dict[str, Any]:
@@ -215,7 +240,7 @@ def _validate(path: Path, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> dict[str, 
     fmt = _format_for(path)
     result: dict[str, Any] = {"format": fmt, "checked": True, "valid": None}
     info = _require_regular_file(path, max_bytes)
-    if fmt in {"json", "csv", "xml", "text"}:
+    if fmt in {"json", "jsonl", "csv", "xml", "text"}:
         try:
             raw, _ = _read_stable_bytes(path, max_bytes)
             data = raw.decode("utf-8-sig")
@@ -229,6 +254,8 @@ def _validate(path: Path, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> dict[str, 
                 result.update(valid=False, error=exc.msg, line=exc.lineno, column=exc.colno, position=exc.pos)
             except ValueError as exc:
                 result.update(valid=False, error=str(exc))
+        elif fmt == "jsonl":
+            result.update(_check_jsonl(data))
         elif fmt == "csv":
             result.update(_check_csv(data))
         elif fmt == "xml":
@@ -431,6 +458,84 @@ def _merge_inferred_types(type_counts: dict[str, int]) -> str:
     if len(observed) == 1:
         return next(iter(observed))
     return "mixed"
+
+
+def profile_jsonl(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
+    """Profile JSON Lines using bounded aggregate metadata only."""
+    path = _resolve_user_path(args["path"], roots)
+    if _format_for(path) != "jsonl":
+        raise DoctorError("profile_jsonl supports .jsonl and .ndjson files only.")
+    max_records = max(1, min(int(args.get("max_records", DEFAULT_MAX_PROFILE_ROWS)), 1_000_000))
+    raw, _ = _read_stable_bytes(path, DEFAULT_MAX_FILE_BYTES)
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        return {
+            "path": str(path), "sha256": digest, "profile_status": "blocked_invalid_jsonl",
+            "validation": {"format": "jsonl", "checked": True, "valid": False, "error": f"Not valid UTF-8 text: {exc}"},
+            "note": "JSONL profiling was not run because the file is not valid UTF-8.",
+        }
+    validation = _check_jsonl(text)
+    if validation["valid"] is not True:
+        return {
+            "path": str(path), "sha256": digest, "profile_status": "blocked_invalid_jsonl",
+            "validation": validation,
+            "note": "JSONL profiling was not run because one or more non-empty lines are invalid.",
+        }
+
+    type_counts: dict[str, int] = {}
+    field_counts: dict[str, int] = {}
+    field_tracking_truncated = False
+    records_profiled = 0
+    blank_lines = 0
+    truncated = False
+    for line in io.StringIO(text):
+        if not line.strip():
+            blank_lines += 1
+            continue
+        if records_profiled >= max_records:
+            truncated = True
+            break
+        value = _loads_json_strict(line)
+        if value is None:
+            kind = "null"
+        elif isinstance(value, bool):
+            kind = "boolean"
+        elif isinstance(value, int):
+            kind = "integer"
+        elif isinstance(value, float):
+            kind = "number"
+        elif isinstance(value, str):
+            kind = "string"
+        elif isinstance(value, list):
+            kind = "array"
+        else:
+            kind = "object"
+        type_counts[kind] = type_counts.get(kind, 0) + 1
+        if isinstance(value, dict):
+            for name in value:
+                if name in field_counts:
+                    field_counts[name] += 1
+                elif len(field_counts) < MAX_PROFILE_COLUMNS:
+                    field_counts[name] = 1
+                else:
+                    field_tracking_truncated = True
+        records_profiled += 1
+
+    return {
+        "path": str(path), "sha256": digest,
+        "profile_status": "partial" if truncated else "complete",
+        "summary": {
+            "records_profiled": records_profiled, "blank_lines": blank_lines,
+            "top_level_type_counts": dict(sorted(type_counts.items())),
+            "top_level_field_counts": dict(sorted(field_counts.items())),
+            "field_tracking_truncated": field_tracking_truncated,
+            "truncated": truncated, "record_limit": max_records,
+        },
+        "privacy_note": "Raw JSONL records and values are not returned. File paths, top-level field names, counts, and type totals are disclosed.",
+        "interpretation_note": "Top-level JSON types and field counts are descriptive aggregates, not schema or business-rule validation.",
+    }
 
 
 def profile_dataset(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
@@ -771,6 +876,7 @@ OPERATIONS = {
     "scan_data": scan_data,
     "inspect_file": lambda args, roots: _inspect(_resolve_user_path(args["path"], roots)),
     "detect_corruption": lambda args, roots: _validate(_resolve_user_path(args["path"], roots)),
+    "profile_jsonl": profile_jsonl,
     "find_duplicates": find_duplicates,
     "profile_dataset": profile_dataset,
     "compare_versions": compare_versions,
