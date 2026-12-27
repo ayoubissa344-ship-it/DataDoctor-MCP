@@ -85,7 +85,8 @@ test('stdio MCP server initializes, lists tools, and inspects a file', async (t)
   assert.ok(names.includes('scan_data'));
   assert.ok(names.includes('repair_data'));
   assert.ok(names.includes('profile_dataset'));
-  assert.equal(names.length, 10);
+  assert.ok(names.includes('profile_jsonl'));
+  assert.equal(names.length, 11);
 
   send({ jsonrpc: '2.0', id: 4, method: 'prompts/list', params: {} });
   const prompts = await queue.next((message) => message.id === 4);
