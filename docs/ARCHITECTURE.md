@@ -47,12 +47,12 @@ The server starts a fresh Python process per tool call. This avoids a persistent
 ## 3. Request lifecycle
 
 1. The MCP host sends a tool call.
-2. The TypeScript SDK validates it against the registered Zod schema.
+2. The TypeScript SDK validates it against the registered Zod schema and supplies a request-scoped cancellation signal.
 3. The server builds a JSON object containing the operation, arguments, and startup-configured allowed roots.
 4. Node starts the configured Python executable with `spawn(..., { shell: false })`.
 5. The JSON request is written to stdin. Python resolves roots and paths independently before operating.
 6. Python returns one JSON response on stdout. Standard output contains no diagnostic logging.
-7. Node enforces timeout and byte limits, parses the response, and returns structured text content to the MCP host.
+7. Node enforces timeout and byte limits, parses the response, stops the worker if the MCP request is cancelled, and returns structured text content to the MCP host.
 
 The server forwards a small, explicit environment allowlist to Python. It does not interpolate paths into a shell command.
 
