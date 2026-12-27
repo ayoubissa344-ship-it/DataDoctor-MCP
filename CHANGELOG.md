@@ -2,6 +2,11 @@
 
 All notable project changes are documented here. The format follows Keep a Changelog; versioning follows Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+- MCP tools now advertise an output schema and return machine-readable `structuredContent`, while retaining the JSON text result for existing clients.
+
 ## [0.2.0] - 2026-11-12
 
 ### Added

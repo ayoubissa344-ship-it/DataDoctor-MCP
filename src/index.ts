@@ -11,6 +11,11 @@ const VERSION = '0.2.0';
 const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 45_000;
 const pathSchema = z.string().trim().min(1).max(4096).describe('Absolute path inside a configured --root, or a path relative to the first configured root.');
+const toolOutputSchema = z.object({
+  operation: z.string(),
+  engine_version: z.string(),
+  result: z.record(z.string(), z.unknown())
+});
 
 interface RuntimeConfig {
   roots: string[];
@@ -142,6 +147,10 @@ function callEngine(operation: string, args: Record<string, unknown>): Promise<E
   });
 }
 
+function isJsonRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function registerTool(
   server: McpServer,
   name: string,
@@ -154,6 +163,7 @@ function registerTool(
     title: name.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase()),
     description,
     inputSchema,
+    outputSchema: toolOutputSchema,
     annotations: {
       readOnlyHint: !mutates,
       destructiveHint: mutates,
@@ -166,8 +176,13 @@ function registerTool(
       if (!response.ok) {
         return { content: [{ type: 'text', text: `DataDoctor: ${response.error ?? 'Operation failed.'}` }], isError: true };
       }
+      if (typeof response.engine_version !== 'string' || !isJsonRecord(response.result)) {
+        return { content: [{ type: 'text', text: 'DataDoctor runtime error: Python engine returned an invalid success response.' }], isError: true };
+      }
+      const structuredContent = { operation, engine_version: response.engine_version, result: response.result };
       return {
-        content: [{ type: 'text', text: JSON.stringify({ operation, engine_version: response.engine_version, result: response.result }, null, 2) }]
+        content: [{ type: 'text', text: JSON.stringify(structuredContent, null, 2) }],
+        structuredContent
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

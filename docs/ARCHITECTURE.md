@@ -52,7 +52,7 @@ The server starts a fresh Python process per tool call. This avoids a persistent
 4. Node starts the configured Python executable with `spawn(..., { shell: false })`.
 5. The JSON request is written to stdin. Python resolves roots and paths independently before operating.
 6. Python returns one JSON response on stdout. Standard output contains no diagnostic logging.
-7. Node enforces timeout and byte limits, parses the response, and returns structured text content to the MCP host.
+7. Node enforces timeout and byte limits, validates the worker response, and returns schema-advertised MCP `structuredContent` plus the existing JSON text block for client compatibility.
 
 The server forwards a small, explicit environment allowlist to Python. It does not interpolate paths into a shell command.
 
