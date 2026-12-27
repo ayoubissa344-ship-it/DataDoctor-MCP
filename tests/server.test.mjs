@@ -70,7 +70,7 @@ test('stdio MCP server initializes, lists tools, and inspects a file', async (t)
     params: {
       protocolVersion: '2025-11-25',
       capabilities: {},
-      clientInfo: { name: 'datadoctor-test', version: '0.2.0' }
+      clientInfo: { name: 'datadoctor-test', version: '0.3.0' }
     }
   });
   const initialized = await queue.next((message) => message.id === 1);

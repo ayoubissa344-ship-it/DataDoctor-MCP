@@ -1,8 +1,8 @@
 # DataDoctor MCP Architecture
 
-**Version:** 0.2.0  
+**Version:** 0.3.0  
 **Primary author:** Ayoub Issa  
-**Last updated:** 2026-11-12
+**Last updated:** 2026-12-27
 
 ## 1. Design goals
 
@@ -147,7 +147,7 @@ These budgets reduce accidental resource exhaustion but are not a replacement fo
 
 ## 9. MCP tools and prompts
 
-Ten tools are registered: `scan_data`, `inspect_file`, `detect_corruption`, `find_duplicates`, `profile_dataset`, `compare_versions`, `diagnose_errors`, `verify_integrity`, `generate_report`, and `repair_data`.
+Eleven tools are registered: `scan_data`, `inspect_file`, `detect_corruption`, `find_duplicates`, `profile_dataset`, `validate_csv_schema`, `compare_versions`, `diagnose_errors`, `verify_integrity`, `generate_report`, and `repair_data`.
 
 Three prompts are registered: `audit-data-directory`, `explain-file-integrity`, and `prepare-safe-repair`. Prompts are workflow guidance and are not relied on as the security enforcement layer. Preconditions are independently checked by Python.
 

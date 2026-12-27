@@ -7,7 +7,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 45_000;
 const pathSchema = z.string().trim().min(1).max(4096).describe('Absolute path inside a configured --root, or a path relative to the first configured root.');
