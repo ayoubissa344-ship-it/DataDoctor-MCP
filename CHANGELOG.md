@@ -7,6 +7,9 @@ All notable project changes are documented here. The format follows Keep a Chang
 ### Added
 - MCP tools now advertise an output schema and return machine-readable `structuredContent`, while retaining the JSON text result for existing clients.
 
+### Fixed
+- Forward MCP request cancellation to the Python worker so cancelled scans and inspections stop instead of continuing in the background.
+
 ## [0.2.0] - 2026-11-12
 
 ### Added
