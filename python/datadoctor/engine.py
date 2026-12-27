@@ -381,7 +381,7 @@ def _scan_summary(
     return {
         "root": str(base), "engine_version": ENGINE_VERSION,
         "summary": {
-            "files_seen": len(files), "files_scanned": len(inspected), "valid": valid,
+            "files_seen": len(files) + len(errors), "files_scanned": len(inspected), "valid": valid,
             "invalid": invalid, "unchecked": unchecked, "skipped": skipped,
             "errors": len(errors), "bytes_hashed": bytes_hashed,
             "bytes_observed": bytes_observed, "truncated": bool(reasons),
