@@ -20,7 +20,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-ENGINE_VERSION = "0.3.0"
+ENGINE_VERSION = "0.2.0"
 DEFAULT_MAX_FILE_BYTES = 25 * 1024 * 1024
 DEFAULT_MAX_FILES = 1000
 DEFAULT_MAX_DEPTH = 8
@@ -174,7 +174,8 @@ def _read_stable_bytes(path: Path, max_bytes: int) -> tuple[bytes, os.stat_resul
 def _format_for(path: Path) -> str:
     ext = path.suffix.lower()
     return {
-        ".json": "json", ".csv": "csv", ".xml": "xml", ".zip": "zip",
+        ".json": "json", ".jsonl": "jsonl", ".ndjson": "jsonl",
+        ".csv": "csv", ".xml": "xml", ".zip": "zip",
         ".sqlite": "sqlite", ".sqlite3": "sqlite", ".db": "sqlite",
     }.get(ext, "text" if ext in TEXT_EXTENSIONS else "unknown")
 
@@ -185,6 +186,30 @@ def _reject_json_constant(token: str) -> None:
 
 def _loads_json_strict(data: str) -> Any:
     return json.loads(data, parse_constant=_reject_json_constant)
+
+
+def _check_jsonl(data: str) -> dict[str, Any]:
+    records = 0
+    blank_lines = 0
+    invalid_line_count = 0
+    invalid_line_numbers: list[int] = []
+    for line_number, line in enumerate(io.StringIO(data), start=1):
+        if not line.strip():
+            blank_lines += 1
+            continue
+        records += 1
+        try:
+            _loads_json_strict(line)
+        except (json.JSONDecodeError, ValueError):
+            invalid_line_count += 1
+            if len(invalid_line_numbers) < 100:
+                invalid_line_numbers.append(line_number)
+    return {
+        "format": "jsonl", "checked": True, "valid": invalid_line_count == 0,
+        "records": records, "blank_lines": blank_lines,
+        "invalid_line_count": invalid_line_count, "invalid_line_numbers": invalid_line_numbers,
+        "error": "One or more non-empty lines are not strict JSON values." if invalid_line_count else None,
+    }
 
 
 def _check_csv(data: str) -> dict[str, Any]:
@@ -215,7 +240,7 @@ def _validate(path: Path, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> dict[str, 
     fmt = _format_for(path)
     result: dict[str, Any] = {"format": fmt, "checked": True, "valid": None}
     info = _require_regular_file(path, max_bytes)
-    if fmt in {"json", "csv", "xml", "text"}:
+    if fmt in {"json", "jsonl", "csv", "xml", "text"}:
         try:
             raw, _ = _read_stable_bytes(path, max_bytes)
             data = raw.decode("utf-8-sig")
@@ -229,6 +254,8 @@ def _validate(path: Path, max_bytes: int = DEFAULT_MAX_FILE_BYTES) -> dict[str, 
                 result.update(valid=False, error=exc.msg, line=exc.lineno, column=exc.colno, position=exc.pos)
             except ValueError as exc:
                 result.update(valid=False, error=str(exc))
+        elif fmt == "jsonl":
+            result.update(_check_jsonl(data))
         elif fmt == "csv":
             result.update(_check_csv(data))
         elif fmt == "xml":
@@ -381,7 +408,7 @@ def _scan_summary(
     return {
         "root": str(base), "engine_version": ENGINE_VERSION,
         "summary": {
-            "files_seen": len(files) + len(errors), "files_scanned": len(inspected), "valid": valid,
+            "files_seen": len(files), "files_scanned": len(inspected), "valid": valid,
             "invalid": invalid, "unchecked": unchecked, "skipped": skipped,
             "errors": len(errors), "bytes_hashed": bytes_hashed,
             "bytes_observed": bytes_observed, "truncated": bool(reasons),
@@ -433,53 +460,81 @@ def _merge_inferred_types(type_counts: dict[str, int]) -> str:
     return "mixed"
 
 
-def validate_csv_schema(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
+def profile_jsonl(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
+    """Profile JSON Lines using bounded aggregate metadata only."""
     path = _resolve_user_path(args["path"], roots)
-    if _format_for(path) != "csv":
-        raise DoctorError("validate_csv_schema supports CSV files only.")
-    required_raw = args.get("required_columns")
-    if not isinstance(required_raw, list) or not required_raw or len(required_raw) > MAX_PROFILE_COLUMNS:
-        raise DoctorError(f"required_columns must contain between 1 and {MAX_PROFILE_COLUMNS} names.")
-    if any(not isinstance(name, str) or not name.strip() for name in required_raw):
-        raise DoctorError("Every required column name must be a non-empty string.")
-    required = [name.strip() for name in required_raw]
-    if len(set(required)) != len(required):
-        raise DoctorError("required_columns must not contain duplicate names.")
-    allow_extra = args.get("allow_extra_columns", True)
-    if not isinstance(allow_extra, bool):
-        raise DoctorError("allow_extra_columns must be a boolean.")
-
+    if _format_for(path) != "jsonl":
+        raise DoctorError("profile_jsonl supports .jsonl and .ndjson files only.")
+    max_records = max(1, min(int(args.get("max_records", DEFAULT_MAX_PROFILE_ROWS)), 1_000_000))
     raw, _ = _read_stable_bytes(path, DEFAULT_MAX_FILE_BYTES)
     digest = hashlib.sha256(raw).hexdigest()
     try:
         text = raw.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise DoctorError(f"CSV is not UTF-8: {exc}") from exc
-    validation = _check_csv(text)
-    if validation.get("valid") is not True:
         return {
-            "path": str(path), "sha256": digest, "schema_status": "blocked_invalid_csv",
-            "valid": False, "validation": validation,
-            "note": "Column schema comparison was not run because CSV structure is invalid.",
+            "path": str(path), "sha256": digest, "profile_status": "blocked_invalid_jsonl",
+            "validation": {"format": "jsonl", "checked": True, "valid": False, "error": f"Not valid UTF-8 text: {exc}"},
+            "note": "JSONL profiling was not run because the file is not valid UTF-8.",
+        }
+    validation = _check_jsonl(text)
+    if validation["valid"] is not True:
+        return {
+            "path": str(path), "sha256": digest, "profile_status": "blocked_invalid_jsonl",
+            "validation": validation,
+            "note": "JSONL profiling was not run because one or more non-empty lines are invalid.",
         }
 
-    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
-    header = next(reader, [])
-    columns = [name.strip() for name in header]
-    duplicate_columns = sorted({name for name in columns if name and columns.count(name) > 1})
-    required_set = set(required)
-    observed_set = set(columns)
-    missing = [name for name in required if name not in observed_set]
-    unexpected = sorted({name for name in columns if name not in required_set})
-    valid = not missing and not duplicate_columns and (allow_extra or not unexpected)
+    type_counts: dict[str, int] = {}
+    field_counts: dict[str, int] = {}
+    field_tracking_truncated = False
+    records_profiled = 0
+    blank_lines = 0
+    truncated = False
+    for line in io.StringIO(text):
+        if not line.strip():
+            blank_lines += 1
+            continue
+        if records_profiled >= max_records:
+            truncated = True
+            break
+        value = _loads_json_strict(line)
+        if value is None:
+            kind = "null"
+        elif isinstance(value, bool):
+            kind = "boolean"
+        elif isinstance(value, int):
+            kind = "integer"
+        elif isinstance(value, float):
+            kind = "number"
+        elif isinstance(value, str):
+            kind = "string"
+        elif isinstance(value, list):
+            kind = "array"
+        else:
+            kind = "object"
+        type_counts[kind] = type_counts.get(kind, 0) + 1
+        if isinstance(value, dict):
+            for name in value:
+                if name in field_counts:
+                    field_counts[name] += 1
+                elif len(field_counts) < MAX_PROFILE_COLUMNS:
+                    field_counts[name] = 1
+                else:
+                    field_tracking_truncated = True
+        records_profiled += 1
+
     return {
         "path": str(path), "sha256": digest,
-        "schema_status": "valid" if valid else "schema_mismatch",
-        "valid": valid, "required_columns": required, "observed_columns": columns,
-        "missing_columns": missing, "unexpected_columns": unexpected,
-        "duplicate_columns": duplicate_columns, "allow_extra_columns": allow_extra,
-        "data_rows": max(validation["rows"] - 1, 0),
-        "note": "This checks CSV structure and header names only; it does not validate cell types or business rules.",
+        "profile_status": "partial" if truncated else "complete",
+        "summary": {
+            "records_profiled": records_profiled, "blank_lines": blank_lines,
+            "top_level_type_counts": dict(sorted(type_counts.items())),
+            "top_level_field_counts": dict(sorted(field_counts.items())),
+            "field_tracking_truncated": field_tracking_truncated,
+            "truncated": truncated, "record_limit": max_records,
+        },
+        "privacy_note": "Raw JSONL records and values are not returned. File paths, top-level field names, counts, and type totals are disclosed.",
+        "interpretation_note": "Top-level JSON types and field counts are descriptive aggregates, not schema or business-rule validation.",
     }
 
 
@@ -612,6 +667,56 @@ def profile_dataset(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
         "privacy_note": "Raw rows and distinct sample values are not returned. Column names, aggregate counts/type distributions, and numeric minimum/maximum values are disclosed.",
         "interpretation_note": "Inferred types are heuristic observations, not a declared schema or proof of business-rule validity.",
     }
+
+def validate_csv_schema(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
+    path = _resolve_user_path(args["path"], roots)
+    if _format_for(path) != "csv":
+        raise DoctorError("validate_csv_schema supports CSV files only.")
+    required_raw = args.get("required_columns")
+    if not isinstance(required_raw, list) or not required_raw or len(required_raw) > MAX_PROFILE_COLUMNS:
+        raise DoctorError(f"required_columns must contain between 1 and {MAX_PROFILE_COLUMNS} names.")
+    if any(not isinstance(name, str) or not name.strip() for name in required_raw):
+        raise DoctorError("Every required column name must be a non-empty string.")
+    required = [name.strip() for name in required_raw]
+    if len(set(required)) != len(required):
+        raise DoctorError("required_columns must not contain duplicate names.")
+    allow_extra = args.get("allow_extra_columns", True)
+    if not isinstance(allow_extra, bool):
+        raise DoctorError("allow_extra_columns must be a boolean.")
+
+    raw, _ = _read_stable_bytes(path, DEFAULT_MAX_FILE_BYTES)
+    digest = hashlib.sha256(raw).hexdigest()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise DoctorError(f"CSV is not UTF-8: {exc}") from exc
+    validation = _check_csv(text)
+    if validation.get("valid") is not True:
+        return {
+            "path": str(path), "sha256": digest, "schema_status": "blocked_invalid_csv",
+            "valid": False, "validation": validation,
+            "note": "Column schema comparison was not run because CSV structure is invalid.",
+        }
+
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    header = next(reader, [])
+    columns = [name.strip() for name in header]
+    duplicate_columns = sorted({name for name in columns if name and columns.count(name) > 1})
+    required_set = set(required)
+    observed_set = set(columns)
+    missing = [name for name in required if name not in observed_set]
+    unexpected = sorted({name for name in columns if name not in required_set})
+    valid = not missing and not duplicate_columns and (allow_extra or not unexpected)
+    return {
+        "path": str(path), "sha256": digest,
+        "schema_status": "valid" if valid else "schema_mismatch",
+        "valid": valid, "required_columns": required, "observed_columns": columns,
+        "missing_columns": missing, "unexpected_columns": unexpected,
+        "duplicate_columns": duplicate_columns, "allow_extra_columns": allow_extra,
+        "data_rows": max(validation["rows"] - 1, 0),
+        "note": "This checks CSV structure and header names only; it does not validate cell types or business rules.",
+    }
+
 
 def compare_versions(args: dict[str, Any], roots: list[Path]) -> dict[str, Any]:
     left = _resolve_user_path(args["left_path"], roots)
@@ -821,6 +926,7 @@ OPERATIONS = {
     "scan_data": scan_data,
     "inspect_file": lambda args, roots: _inspect(_resolve_user_path(args["path"], roots)),
     "detect_corruption": lambda args, roots: _validate(_resolve_user_path(args["path"], roots)),
+    "profile_jsonl": profile_jsonl,
     "find_duplicates": find_duplicates,
     "profile_dataset": profile_dataset,
     "validate_csv_schema": validate_csv_schema,

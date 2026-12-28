@@ -74,6 +74,7 @@ DataDoctor exposes ten tools through the Model Context Protocol. Together, they 
 | Tool | Purpose | Writes files? |
 |---|---|---:|
 | `scan_data` | Bounded recursive scan of an allowed directory | No |
+| `profile_jsonl` | Validate and aggregate bounded JSONL record/type/field counts | No |
 | `inspect_file` | Inspect one file and calculate SHA-256 | No |
 | `detect_corruption` | Run the available structural validator | No |
 | `find_duplicates` | Find byte-identical files by digest | No |
@@ -101,6 +102,7 @@ Supported checks:
 |---|---|---|
 | JSON | Strict JSON parsing; rejects non-standard `NaN`/`Infinity` constants | The document parses as JSON |
 | CSV | Strict CSV parsing and consistent non-empty row widths | Rows have a consistent structural width |
+| JSON Lines | Every non-empty line parses as one strict JSON value | Each record line is valid JSON; semantic relationships are not checked |
 | XML | Well-formedness parsing; DTD/entity declarations are rejected | The XML parser accepted the document under this policy |
 | ZIP | Archive parsing and CRC scan under entry/uncompressed-size limits | Checked archive members passed CRC verification |
 | SQLite | Read-only `PRAGMA quick_check` | SQLite quick-check returned `ok` |
@@ -108,6 +110,10 @@ Supported checks:
 | Unknown/binary | Metadata and SHA-256 only | No structural validation was performed |
 
 A skipped or unknown validator returns `valid: null`/`checked: false`, not `valid: true`. Structural validation is not semantic validation, malware detection, authenticity verification, or proof that a dataset meets a research or business specification.
+
+### `profile_jsonl`
+
+Profiles `.jsonl` and `.ndjson` files under the same 25 MiB per-file read limit. Each non-empty line must parse as one strict JSON value. The result contains bounded top-level type counts and counts for at most 500 distinct top-level field names; it never returns record values. Field names and file paths can still be sensitive. The default record cap is 100,000 and the maximum is 1,000,000; a cap reached before end-of-file is reported as a partial profile. This is descriptive profiling, not schema or business-rule validation.
 
 ### `profile_dataset`
 
@@ -366,7 +372,8 @@ datadoctor-mcp/
 - [x] CSV header validation against an explicit required-column schema.
 - [ ] Optional user-supplied JSON Schema validation.
 - [ ] More format validators behind explicit resource budgets.
-- [ ] JSONL and Parquet dataset profiling.
+- [x] Bounded JSONL structural validation and aggregate profiling.
+- [ ] Parquet dataset profiling.
 - [ ] Optional signed manifests and reproducible release artifacts.
 - [ ] Claude Desktop Extension (`.mcpb`) packaging after dependency bundling and host validation.
 

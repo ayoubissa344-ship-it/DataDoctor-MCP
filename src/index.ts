@@ -230,6 +230,11 @@ function createServer(): McpServer {
       max_depth: z.number().int().min(0).max(32).optional(),
       max_total_bytes: z.number().int().min(1_048_576).max(2_147_483_648).optional() }));
 
+  registerTool(server, 'profile_jsonl',
+    'Create a bounded, privacy-conscious profile of a .jsonl or .ndjson file. Validates each non-empty line as strict JSON and returns record/type counts and bounded top-level field-name counts without returning record values.',
+    z.object({ path: pathSchema,
+      max_records: z.number().int().min(1).max(1_000_000).optional().describe('Maximum JSONL records to profile; default 100,000.') }));
+
   registerTool(server, 'profile_dataset',
     'Create a privacy-conscious structural profile for one CSV file: row/column counts, null counts, type distributions, bounded distinct-count lower bounds, and numeric ranges. Raw rows and distinct sample values are not returned; column names, aggregate statistics, and numeric minimum/maximum values are disclosed. This is heuristic profiling, not business-rule or schema certification.',
     z.object({ path: pathSchema,
