@@ -79,6 +79,7 @@ DataDoctor exposes ten tools through the Model Context Protocol. Together, they 
 | `detect_corruption` | Run the available structural validator | No |
 | `find_duplicates` | Find byte-identical files by digest | No |
 | `profile_dataset` | Profile one CSV without returning raw rows | No |
+| `validate_csv_schema` | Check required CSV header names and unexpected/duplicate columns | No |
 | `compare_versions` | Compare hashes, sizes, and optionally small text diffs | No |
 | `diagnose_errors` | Combine inspection with an evidence-led diagnosis | No |
 | `verify_integrity` | Validate and optionally compare a trusted expected SHA-256 | No |
@@ -121,6 +122,10 @@ Profiles CSV files up to the per-file read limit. It returns row and column coun
 Raw rows and distinct sample values are not returned. Column names, aggregate counts/type distributions, and numeric bounds are disclosed; column names may themselves contain sensitive information. The output is a statistical profile, not a declared schema or a business-rule certification.
 
 Defaults: 100,000 data rows; maximum 1,000,000 rows and 500 columns. Distinct-value tracking is capped at 10,000 unique strings per column and 100,000 tracked values across the profile. The profile is labelled `partial` when the row cap stops processing before end-of-file.
+
+### `validate_csv_schema`
+
+Checks a CSV file against an explicit list of required header names. The input can disallow extra headers; the result reports missing, unexpected, and duplicate names and includes the file digest. It first requires the CSV to pass structural row-width validation. It does not infer a schema or check cell types or business rules. Header names are returned to the model and can contain sensitive information.
 
 ### `find_duplicates`
 
@@ -364,7 +369,8 @@ datadoctor-mcp/
 - [x] Structured diagnosis and machine-readable audit reports.
 - [x] Explicit, hash-preconditioned JSON/CSV normalization with backup and post-check.
 - [x] Claude-oriented MCP prompts.
-- [ ] Optional user-supplied JSON Schema and CSV schema validation.
+- [x] CSV header validation against an explicit required-column schema.
+- [ ] Optional user-supplied JSON Schema validation.
 - [ ] More format validators behind explicit resource budgets.
 - [x] Bounded JSONL structural validation and aggregate profiling.
 - [ ] Parquet dataset profiling.

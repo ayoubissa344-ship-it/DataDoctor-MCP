@@ -39,7 +39,7 @@
 | Malformed structured content | Standard-library parsers, strict parsing, XML DTD/entity rejection | Parser bugs and unexpected parser resource use remain possible |
 | ZIP decompression/resource abuse | Entry and declared-uncompressed-size limits, worker timeout, archive file-size limit | Declared sizes and runtime cost may not perfectly predict every workload |
 | Excessive file count/depth/size | Bounded traversal and aggregate byte budget | Metadata operations and directory enumeration still consume resources |
-| Python worker hangs or emits huge output | Timeout, stdout byte cap, stderr cap | OS process scheduling and platform behavior may vary |
+| Python worker hangs, is cancelled, or emits huge output | Timeout, MCP cancellation forwarded to the worker process, stdout byte cap, stderr cap | OS process scheduling and platform behavior may vary |
 | Accidental repair | `repair_data` separate from inspection; required `confirm=true` and expected digest | MCP prompt text is not user authorization; operators must approve writes in the host workflow |
 | Stale repair plan | Expected SHA-256 comparison | A concurrent writer can race after the final digest check |
 | Existing backup overwritten | Exclusive backup creation (`xb`) | Backup storage can still fail due disk or permission errors |

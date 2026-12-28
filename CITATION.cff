@@ -5,8 +5,7 @@ abstract: "A local-first, evidence-oriented Model Context Protocol server for fi
 authors:
   - family-names: Issa
     given-names: Ayoub
-version: 0.2.0
-date-released: 2026-11-12
+version: 0.3.0
 license: MIT
 repository-code: "https://github.com/ayoubissa344-ship-it/datadoctor-mcp"
 type: software

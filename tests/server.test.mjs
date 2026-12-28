@@ -70,7 +70,7 @@ test('stdio MCP server initializes, lists tools, and inspects a file', async (t)
     params: {
       protocolVersion: '2025-11-25',
       capabilities: {},
-      clientInfo: { name: 'datadoctor-test', version: '0.2.0' }
+      clientInfo: { name: 'datadoctor-test', version: '0.3.0' }
     }
   });
   const initialized = await queue.next((message) => message.id === 1);
@@ -86,7 +86,8 @@ test('stdio MCP server initializes, lists tools, and inspects a file', async (t)
   assert.ok(names.includes('repair_data'));
   assert.ok(names.includes('profile_dataset'));
   assert.ok(names.includes('profile_jsonl'));
-  assert.equal(names.length, 11);
+assert.ok(names.includes('validate_csv_schema'));
+  assert.equal(names.length, 12);
 
   send({ jsonrpc: '2.0', id: 4, method: 'prompts/list', params: {} });
   const prompts = await queue.next((message) => message.id === 4);

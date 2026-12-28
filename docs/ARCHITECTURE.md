@@ -1,8 +1,8 @@
 # DataDoctor MCP Architecture
 
-**Version:** 0.2.0  
+**Version:** 0.3.0  
 **Primary author:** Ayoub Issa  
-**Last updated:** 2026-11-12
+**Last updated:** 2026-12-27
 
 ## 1. Design goals
 
@@ -47,7 +47,7 @@ The server starts a fresh Python process per tool call. This avoids a persistent
 ## 3. Request lifecycle
 
 1. The MCP host sends a tool call.
-2. The TypeScript SDK validates it against the registered Zod schema.
+2. The TypeScript SDK validates it against the registered Zod schema and supplies a request-scoped cancellation signal.
 3. The server builds a JSON object containing the operation, arguments, and startup-configured allowed roots.
 4. Node starts the configured Python executable with `spawn(..., { shell: false })`.
 5. The JSON request is written to stdin. Python resolves roots and paths independently before operating.
@@ -147,7 +147,7 @@ These budgets reduce accidental resource exhaustion but are not a replacement fo
 
 ## 9. MCP tools and prompts
 
-Ten tools are registered: `scan_data`, `inspect_file`, `detect_corruption`, `find_duplicates`, `profile_dataset`, `compare_versions`, `diagnose_errors`, `verify_integrity`, `generate_report`, and `repair_data`.
+Eleven tools are registered: `scan_data`, `inspect_file`, `detect_corruption`, `find_duplicates`, `profile_dataset`, `validate_csv_schema`, `compare_versions`, `diagnose_errors`, `verify_integrity`, `generate_report`, and `repair_data`.
 
 Three prompts are registered: `audit-data-directory`, `explain-file-integrity`, and `prepare-safe-repair`. Prompts are workflow guidance and are not relied on as the security enforcement layer. Preconditions are independently checked by Python.
 

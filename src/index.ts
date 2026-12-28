@@ -7,7 +7,7 @@ import { realpathSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
-const VERSION = '0.2.0';
+const VERSION = '0.3.0';
 const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 45_000;
 const pathSchema = z.string().trim().min(1).max(4096).describe('Absolute path inside a configured --root, or a path relative to the first configured root.');
@@ -86,8 +86,12 @@ const config: RuntimeConfig = {
   enginePath: resolve(projectDir, 'python', 'datadoctor', 'engine.py')
 };
 
-function callEngine(operation: string, args: Record<string, unknown>): Promise<EngineResponse> {
+function callEngine(operation: string, args: Record<string, unknown>, signal: AbortSignal): Promise<EngineResponse> {
   return new Promise((resolvePromise, rejectPromise) => {
+    if (signal.aborted) {
+      rejectPromise(new Error('MCP tool call was cancelled.'));
+      return;
+    }
     const child = spawn(config.python, [config.enginePath], {
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
@@ -102,15 +106,22 @@ function callEngine(operation: string, args: Record<string, unknown>): Promise<E
     let stdoutBytes = 0;
     let stderr = '';
     let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: () => void = () => {};
+    const cleanup = (): void => {
+      if (timer !== undefined) clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+    };
     const finishReject = (error: Error): void => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      rejectPromise(error);
+      cleanup();
       child.kill();
+      rejectPromise(error);
     };
-
-    const timer = setTimeout(() => finishReject(new Error(`Python engine timed out after ${config.timeoutMs} ms.`)), config.timeoutMs);
+    onAbort = () => finishReject(new Error('MCP tool call was cancelled.'));
+    timer = setTimeout(() => finishReject(new Error(`Python engine timed out after ${config.timeoutMs} ms.`)), config.timeoutMs);
+    signal.addEventListener('abort', onAbort, { once: true });
 
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk: string) => {
@@ -131,7 +142,7 @@ function callEngine(operation: string, args: Record<string, unknown>): Promise<E
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      cleanup();
       try {
         const parsed = JSON.parse(stdout.trim()) as EngineResponse;
         if (!parsed.ok && !parsed.error) parsed.error = 'Python engine returned an unspecified error.';
@@ -170,9 +181,9 @@ function registerTool(
       idempotentHint: !mutates,
       openWorldHint: false
     }
-  }, async (args) => {
+  }, async (args, ctx) => {
     try {
-      const response = await callEngine(operation, args as Record<string, unknown>);
+      const response = await callEngine(operation, args as Record<string, unknown>, ctx.mcpReq.signal);
       if (!response.ok) {
         return { content: [{ type: 'text', text: `DataDoctor: ${response.error ?? 'Operation failed.'}` }], isError: true };
       }
@@ -229,6 +240,12 @@ function createServer(): McpServer {
     z.object({ path: pathSchema,
       max_rows: z.number().int().min(1).max(1_000_000).optional().describe('Maximum data rows to profile; default 100,000.'),
       has_header: z.boolean().optional().describe('Whether the first row contains column names; default true.') }));
+
+  registerTool(server, 'validate_csv_schema',
+    'Compare a CSV header with required column names. Reports missing, unexpected, and duplicate headers after strict CSV structural validation. It does not validate cell types or business rules.',
+    z.object({ path: pathSchema,
+      required_columns: z.array(z.string().trim().min(1).max(256)).min(1).max(500).describe('Required CSV header names.'),
+      allow_extra_columns: z.boolean().optional().describe('Whether unlisted CSV header names are allowed; default true.') }));
 
   registerTool(server, 'compare_versions',
     'Compare two files inside allowed roots using SHA-256 and sizes; includes a bounded unified text diff when both files are UTF-8 and no larger than 1 MiB.',
